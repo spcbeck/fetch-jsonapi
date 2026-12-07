@@ -1,6 +1,6 @@
 {
   "name": "@spbeck/fetch-jsonapi",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Tiny, zero-dependency TypeScript JSON:API v1.1 fetch client — compound document hydration, query builder, and structured error helpers",
   "type": "module",
   "sideEffects": false,
