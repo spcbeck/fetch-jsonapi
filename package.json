@@ -1,0 +1,57 @@
+{
+  "name": "fetch-jsonapi",
+  "version": "0.1.0",
+  "description": "Tiny, zero-dependency TypeScript JSON:API v1.1 fetch client — compound document hydration, query builder, and structured error helpers",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "keywords": [
+    "jsonapi",
+    "json-api",
+    "fetch",
+    "typescript",
+    "client",
+    "rest",
+    "api",
+    "vite",
+    "zero-dependency"
+  ],
+  "author": "Sean Beck <spbeck@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spcbeck/fetch-jsonapi.git"
+  },
+  "homepage": "https://github.com/spcbeck/fetch-jsonapi#readme",
+  "bugs": {
+    "url": "https://github.com/spcbeck/fetch-jsonapi/issues"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
