@@ -1,4 +1,4 @@
-# fetch-jsonapi
+# @spbeck/fetch-jsonapi
 
 Tiny, zero-dependency TypeScript client for **JSON:API v1.1** built on the standard Web `fetch` API.
 
@@ -16,7 +16,7 @@ Designed to work cleanly in browsers, Vite frontends, Node.js (>= 20.19), Deno, 
 ## Installation
 
 ```sh
-npm install fetch-jsonapi
+npm install @spbeck/fetch-jsonapi
 ```
 
 ## Quick Start
@@ -28,7 +28,7 @@ import {
   isJsonApiError,
   resourcePayload,
   resourceRef,
-} from "fetch-jsonapi";
+} from "@spbeck/fetch-jsonapi";
 
 interface ArticleAttrs {
   readonly title: string;
@@ -88,7 +88,7 @@ try {
 ## Query Builder
 
 ```ts
-import { buildQueryString, appendQuery } from "fetch-jsonapi";
+import { buildQueryString, appendQuery } from "@spbeck/fetch-jsonapi";
 
 const qs = buildQueryString({
   include: ["author", "comments.author"],
@@ -103,7 +103,7 @@ const url = appendQuery("/api/articles", { page: { cursor: "abc123" } });
 
 ## Pairing with `jsonapi-crystal`
 
-| Concern | `jsonapi-crystal` (Server) | `fetch-jsonapi` (Client) |
+| Concern | `jsonapi-crystal` (Server) | `@spbeck/fetch-jsonapi` (Client) |
 | --- | --- | --- |
 | Media type | `MediaTypeHandler` (`application/vnd.api+json`) | `Accept` & `Content-Type` headers |
 | Query params | `QueryParams.from_request` + `#validate!` | `query: { include, fields, sort, filter, page }` |
