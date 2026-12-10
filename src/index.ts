@@ -1,6 +1,7 @@
 export {
   JSONAPI_MEDIA_TYPE,
   type AttributesDecoder,
+  type AttributesDecoderFn,
   type JsonApiCollectionDocument,
   type JsonApiDocument,
   type JsonApiErrorDocument,
@@ -24,11 +25,29 @@ export {
 export {
   JsonApiError,
   JsonApiProtocolError,
+  JsonApiValidationError,
   isJsonApiError,
   isJsonApiProtocolError,
+  isJsonApiValidationError,
   type JsonApiErrorOptions,
   type JsonApiProtocolErrorOptions,
+  type JsonApiValidationErrorOptions,
 } from "./errors.js";
+
+export {
+  formatStandardSchemaIssues,
+  isStandardSchema,
+  runAttributesDecoder,
+  runDecoderOnUnknown,
+  type DecoderContext,
+  type StandardSchemaFailureResult,
+  type StandardSchemaIssue,
+  type StandardSchemaPathSegment,
+  type StandardSchemaProps,
+  type StandardSchemaResult,
+  type StandardSchemaSuccessResult,
+  type StandardSchemaV1,
+} from "./schema.js";
 
 export {
   isCollectionDocument,
@@ -69,12 +88,17 @@ export {
 } from "./payload.js";
 
 export {
+  getRelatedMany,
+  getRelatedOne,
   hydrateMany,
   hydrateOne,
   hydrateResource,
   indexIncluded,
+  isHydratedResource,
   lookupIncluded,
   resolveRelationship,
+  type HydrateDecoders,
+  type HydrateOptions,
   type HydratedRelationshipValue,
   type HydratedResource,
   type IncludedIndex,
@@ -86,6 +110,8 @@ export {
   type JsonApiClient,
   type JsonApiClientOptions,
   type JsonApiDecodeOptions,
+  type JsonApiPaginateDecodeOptions,
+  type JsonApiPaginateOptions,
   type JsonApiRequestContext,
   type JsonApiRequestOptions,
   type JsonApiResponse,

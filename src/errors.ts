@@ -1,3 +1,4 @@
+import type { StandardSchemaIssue } from "./schema.js";
 import type { JsonApiErrorObject, JsonApiLinks, JsonObject } from "./types.js";
 
 const ATTRIBUTES_POINTER_PREFIX = "/data/attributes/";
@@ -44,6 +45,34 @@ export class JsonApiProtocolError extends Error {
     }
     if (options !== undefined && "raw" in options) {
       this.raw = options.raw;
+    }
+  }
+}
+
+export interface JsonApiValidationErrorOptions extends JsonApiProtocolErrorOptions {
+  readonly issues: readonly StandardSchemaIssue[];
+  readonly resourceType?: string;
+  readonly resourceId?: string;
+}
+
+/**
+ * Thrown when a Standard Schema v1 decoder rejects a resource's attributes.
+ */
+export class JsonApiValidationError extends JsonApiProtocolError {
+  readonly issues: readonly StandardSchemaIssue[];
+  readonly resourceType?: string;
+  readonly resourceId?: string;
+
+  constructor(message: string, options: JsonApiValidationErrorOptions) {
+    super(message, options);
+    this.name = "JsonApiValidationError";
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.issues = options.issues;
+    if (options.resourceType !== undefined) {
+      this.resourceType = options.resourceType;
+    }
+    if (options.resourceId !== undefined) {
+      this.resourceId = options.resourceId;
     }
   }
 }
@@ -137,4 +166,8 @@ export function isJsonApiError(error: unknown): error is JsonApiError {
 
 export function isJsonApiProtocolError(error: unknown): error is JsonApiProtocolError {
   return error instanceof JsonApiProtocolError;
+}
+
+export function isJsonApiValidationError(error: unknown): error is JsonApiValidationError {
+  return error instanceof JsonApiValidationError;
 }

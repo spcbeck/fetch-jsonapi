@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- **Standard Schema v1 support:** Pass any Standard Schema v1 library (Zod, Valibot, ArkType, etc.) directly to `decode` in `getOne`, `getMany`, `post`, `patch`, `paginate`, `parseSingleDocument`, `parseCollectionDocument`, `hydrateOne`/`hydrateMany`, and `getRelatedOne`/`getRelatedMany`, raising `JsonApiValidationError` (subclass of `JsonApiProtocolError`) on schema issues.
+- **Typed compound hydration & accessors:** Optional `decoders` map for `hydrateResource`, `hydrateOne`, and `hydrateMany` (with DAG single-evaluation caching and missing `ResourceRef` stub safety), plus `isHydratedResource`, `getRelatedOne`, and `getRelatedMany`.
+- **Async pagination generator:** `client.paginate(path, options?)` yielding `AsyncGenerator<JsonApiCollectionDocument>` across `links.next` with optional `decode`, `maxPages`, and cycle detection.
+
 ## [0.1.2] - 2026-12-07
 
 ### Changed

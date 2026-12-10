@@ -101,6 +101,61 @@ const qs = buildQueryString({
 const url = appendQuery("/api/articles", { page: { cursor: "abc123" } });
 ```
 
+## Standard Schema v1 (`Zod`, `Valibot`, `ArkType`, ...)
+
+Pass any Standard Schema v1 compatible schema directly as `decode` with zero wrapper boilerplate. Invalid payloads throw `JsonApiValidationError` (subclass of `JsonApiProtocolError`) with structured `issues`, `resourceType`, and `resourceId`:
+
+```ts
+import { z } from "zod";
+import { isJsonApiValidationError } from "@spbeck/fetch-jsonapi";
+
+const ArticleSchema = z.object({
+  title: z.string(),
+  published: z.boolean().default(false),
+});
+
+try {
+  const doc = await api.getOne("/articles/1", { decode: ArticleSchema });
+  // doc.data?.attributes is { title: string; published: boolean }
+} catch (err) {
+  if (isJsonApiValidationError(err)) {
+    console.error(err.resourceType, err.resourceId, err.issues);
+  }
+}
+```
+
+## Typed Hydration & Relationship Accessors
+
+Pass a `decoders` map by resource `type` to decode `included` relationships once per resource (DAG-safe and stub-safe), and read relationships cleanly with `getRelatedOne` / `getRelatedMany`:
+
+```ts
+import { getRelatedMany, getRelatedOne, hydrateOne } from "@spbeck/fetch-jsonapi";
+
+const hydrated = hydrateOne(doc, {
+  decoders: {
+    people: PersonSchema,
+    comments: CommentSchema,
+  },
+});
+
+const author = getRelatedOne(hydrated, "author", PersonSchema);
+const comments = getRelatedMany(hydrated, "comments", CommentSchema);
+```
+
+## Async Pagination
+
+Walk `links.next` automatically (string links or link objects) with cycle protection and optional `maxPages`:
+
+```ts
+for await (const page of api.paginate("/articles", {
+  query: { page: { size: 20 } },
+  decode: ArticleSchema,
+  maxPages: 10,
+})) {
+  console.log(page.data);
+}
+```
+
 ## Pairing with `jsonapi-crystal`
 
 | Concern | `jsonapi-crystal` (Server) | `@spbeck/fetch-jsonapi` (Client) |
@@ -108,7 +163,7 @@ const url = appendQuery("/api/articles", { page: { cursor: "abc123" } });
 | Media type | `MediaTypeHandler` (`application/vnd.api+json`) | `Accept` & `Content-Type` headers |
 | Query params | `QueryParams.from_request` + `#validate!` | `query: { include, fields, sort, filter, page }` |
 | Compound docs | `Serializer` + `IncludeTree` + `ResourceRef` | `hydrateOne` / `hydrateMany` (handles missing refs cleanly) |
-| Pagination | `PaginationLinks` (`first`, `prev`, `next`, `last`) | `client.follow(doc.links?.next)` |
+| Pagination | `PaginationLinks` (`first`, `prev`, `next`, `last`) | `client.follow(doc.links?.next)` / `client.paginate()` |
 | Errors | `ErrorObject` (`source.pointer` / `source.parameter`) | `JsonApiError#fieldErrors()`, `byPointer()`, `byParameter()` |
 
 ## License

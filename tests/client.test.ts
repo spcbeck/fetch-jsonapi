@@ -3,11 +3,13 @@ import {
   JSONAPI_MEDIA_TYPE,
   JsonApiError,
   JsonApiProtocolError,
+  JsonApiValidationError,
   createJsonApiClient,
   hydrateOne,
   resourcePayload,
   resourceRef,
   type FetchFn,
+  type StandardSchemaV1,
 } from "../src/index.js";
 
 interface ArticleAttrs {
@@ -231,5 +233,160 @@ describe("createJsonApiClient", () => {
 
     await expect(client.get("/corrupt")).rejects.toBeInstanceOf(JsonApiProtocolError);
     await expect(client.get("/empty-204")).rejects.toBeInstanceOf(JsonApiProtocolError);
+  });
+
+  it("validates payloads with Standard Schema v1 across getOne, getMany, post, and patch", async () => {
+    const schema: StandardSchemaV1<unknown, { readonly title: string }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate(value) {
+          if (
+            typeof value === "object" &&
+            value !== null &&
+            "title" in value &&
+            typeof value.title === "string" &&
+            value.title.length > 0
+          ) {
+            return { value: { title: value.title.trim() } };
+          }
+          return { issues: [{ message: "title required", path: ["title"] }] };
+        },
+      },
+    };
+
+    const mockFetch = vi.fn<FetchFn>(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/invalid")) {
+        return jsonApiResponse({
+          data: { type: "articles", id: "99", attributes: { title: "" } },
+        });
+      }
+      if (method === "GET" && url.endsWith("/articles")) {
+        return jsonApiResponse({
+          data: [{ type: "articles", id: "1", attributes: { title: "  Clean  " } }],
+        });
+      }
+      return jsonApiResponse({
+        data: { type: "articles", id: "2", attributes: { title: "  Saved  " } },
+      });
+    });
+
+    const client = createJsonApiClient({ fetch: mockFetch });
+
+    const single = await client.getOne("/articles/2", { decode: schema });
+    expect(single.data?.attributes?.title).toBe("Saved");
+
+    const list = await client.getMany("/articles", { decode: schema });
+    expect(list.data[0]?.attributes?.title).toBe("Clean");
+
+    const created = await client.post("/articles", { data: { type: "articles" } }, { decode: schema });
+    expect(created?.data?.attributes?.title).toBe("Saved");
+
+    const updated = await client.patch("/articles/2", { data: { type: "articles", id: "2" } }, { decode: schema });
+    expect(updated?.data?.attributes?.title).toBe("Saved");
+
+    await expect(client.getOne("/invalid", { decode: schema })).rejects.toBeInstanceOf(
+      JsonApiValidationError,
+    );
+  });
+
+  it("paginates through links.next with decode, maxPages, signal/headers, and cycle detection", async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+
+    const schema: StandardSchemaV1<unknown, { readonly page: number }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate(value) {
+          if (typeof value === "object" && value !== null && "page" in value && typeof value.page === "number") {
+            return { value: { page: value.page } };
+          }
+          return { issues: [{ message: "page required" }] };
+        },
+      },
+    };
+
+    const mockFetch = vi.fn<FetchFn>(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calls.push(url);
+      expect(new Headers(init?.headers).get("X-Trace")).toBe("abc");
+      expect(init?.signal).toBe(controller.signal);
+
+      if (url === "/api/articles?page%5Bsize%5D=2") {
+        return jsonApiResponse({
+          data: [{ type: "articles", id: "1", attributes: { page: 1 } }],
+          links: { next: "/articles?page[number]=2" },
+        });
+      }
+      if (url === "/api/articles?page[number]=2") {
+        return jsonApiResponse({
+          data: [{ type: "articles", id: "2", attributes: { page: 2 } }],
+          links: { next: { href: "https://cdn.example.com/articles?page=3" } },
+        });
+      }
+      if (url === "https://cdn.example.com/articles?page=3") {
+        return jsonApiResponse({
+          data: [{ type: "articles", id: "3", attributes: { page: 3 } }],
+          // Cycle pointing back to page 2
+          links: { next: "/articles?page[number]=2" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const client = createJsonApiClient({ baseUrl: "/api", fetch: mockFetch });
+
+    // maxPages: 0 fetches nothing
+    const emptyPages: number[] = [];
+    for await (const page of client.paginate("/articles", {
+      query: { page: { size: 2 } },
+      headers: { "X-Trace": "abc" },
+      signal: controller.signal,
+      maxPages: 0,
+    })) {
+      emptyPages.push(page.data.length);
+    }
+    expect(emptyPages).toEqual([]);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // Full pagination stops cleanly on cyclic links.next
+    const collected: number[] = [];
+    for await (const page of client.paginate("/articles", {
+      query: { page: { size: 2 } },
+      headers: { "X-Trace": "abc" },
+      signal: controller.signal,
+      decode: schema,
+    })) {
+      for (const item of page.data) {
+        if (item.attributes !== undefined) {
+          collected.push(item.attributes.page);
+        }
+      }
+    }
+    expect(collected).toEqual([1, 2, 3]);
+    expect(calls).toEqual([
+      "/api/articles?page%5Bsize%5D=2",
+      "/api/articles?page[number]=2",
+      "https://cdn.example.com/articles?page=3",
+    ]);
+
+    // maxPages caps total fetched pages
+    calls.length = 0;
+    const capped: string[] = [];
+    for await (const page of client.paginate("/articles", {
+      query: { page: { size: 2 } },
+      headers: { "X-Trace": "abc" },
+      signal: controller.signal,
+      maxPages: 2,
+    })) {
+      for (const item of page.data) {
+        capped.push(item.id);
+      }
+    }
+    expect(capped).toEqual(["1", "2"]);
+    expect(calls).toHaveLength(2);
   });
 });

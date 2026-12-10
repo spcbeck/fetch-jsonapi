@@ -1,3 +1,5 @@
+import type { StandardSchemaV1 } from "./schema.js";
+
 export const JSONAPI_MEDIA_TYPE = "application/vnd.api+json" as const;
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -103,4 +105,7 @@ export interface JsonApiErrorDocument {
   readonly jsonapi?: JsonApiInfo;
 }
 
-export type AttributesDecoder<TAttrs> = (attributes: JsonObject) => TAttrs;
+export type AttributesDecoderFn<TAttrs> = (attributes: JsonObject) => TAttrs;
+export type AttributesDecoder<TAttrs> =
+  | AttributesDecoderFn<TAttrs>
+  | StandardSchemaV1<unknown, TAttrs>;

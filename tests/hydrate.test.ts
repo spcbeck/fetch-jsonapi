@@ -1,12 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  JsonApiProtocolError,
+  getRelatedMany,
+  getRelatedOne,
   hydrateMany,
   hydrateOne,
   hydrateResource,
   indexIncluded,
+  isHydratedResource,
   resolveRelationship,
   type JsonApiCollectionDocument,
   type JsonApiSingleDocument,
+  type StandardSchemaV1,
 } from "../src/index.js";
 
 describe("compound document hydration", () => {
@@ -172,5 +177,172 @@ describe("compound document hydration", () => {
 
     expect(hydrateOne({ data: null })).toBeNull();
     expect(hydrateResource({ type: "tags", id: "a:b" }).id).toBe("a:b");
+  });
+
+  it("decodes included resources once per DAG node with decoders map and cycle safety", () => {
+    const decodePerson = vi.fn((attrs: Record<string, unknown>) => ({
+      kind: "person" as const,
+      name: typeof attrs.name === "string" ? attrs.name.toUpperCase() : "UNKNOWN",
+    }));
+
+    const commentSchema: StandardSchemaV1<unknown, { readonly kind: "comment"; readonly body: string }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate(value) {
+          if (typeof value === "object" && value !== null && "body" in value && typeof value.body === "string") {
+            return { value: { kind: "comment" as const, body: value.body } };
+          }
+          return { issues: [{ message: "body required" }] };
+        },
+      },
+    };
+
+    const doc: JsonApiSingleDocument = {
+      data: {
+        type: "articles",
+        id: "1",
+        attributes: { title: "Main" },
+        relationships: {
+          author: { data: { type: "people", id: "9" } },
+          comments: {
+            data: [
+              { type: "comments", id: "5" },
+              { type: "comments", id: "6" },
+            ],
+          },
+          missing_editor: { data: { type: "people", id: "404" } },
+        },
+      },
+      included: [
+        {
+          type: "people",
+          id: "9",
+          attributes: { name: "Ada" },
+          relationships: {
+            featured: { data: { type: "articles", id: "1" } },
+          },
+        },
+        {
+          type: "comments",
+          id: "5",
+          attributes: { body: "One" },
+          relationships: { author: { data: { type: "people", id: "9" } } },
+        },
+        {
+          type: "comments",
+          id: "6",
+          attributes: { body: "Two" },
+          relationships: { author: { data: { type: "people", id: "9" } } },
+        },
+        {
+          type: "articles",
+          id: "1",
+          attributes: { title: "Main" },
+          relationships: {
+            author: { data: { type: "people", id: "9" } },
+          },
+        },
+      ],
+    };
+
+    type HydratedRel =
+      | { readonly kind: "person"; readonly name: string }
+      | { readonly kind: "comment"; readonly body: string };
+
+    const hydrated = hydrateOne(doc, {
+      decoders: {
+        people: (attrs): HydratedRel => decodePerson(attrs),
+        comments: commentSchema,
+      },
+    });
+    expect(isHydratedResource(hydrated)).toBe(true);
+    expect(isHydratedResource({ type: "only-type" })).toBe(false);
+    // people:9 appears via article.author, comment:5.author, comment:6.author, and cycle back-edge,
+    // plus missing_editor stub must NOT invoke decodePerson
+    expect(decodePerson).toHaveBeenCalledTimes(1);
+
+    const author = getRelatedOne(hydrated, "author");
+    expect(author?.attributes).toEqual({ kind: "person", name: "ADA" });
+    const featured = getRelatedOne(author, "featured");
+    expect(featured?.attributes).toEqual({ title: "Main" });
+
+    const missingEditor = getRelatedOne(hydrated, "missing_editor", decodePerson);
+    expect(missingEditor).toEqual({
+      type: "people",
+      id: "404",
+      relationships: {},
+    });
+    expect(decodePerson).toHaveBeenCalledTimes(1);
+
+    const comments = getRelatedMany(hydrated, "comments");
+    expect(comments.map((c) => c.attributes)).toEqual([
+      { kind: "comment", body: "One" },
+      { kind: "comment", body: "Two" },
+    ]);
+
+    const fromMany = hydrateMany(
+      { data: doc.data ? [doc.data] : [], ...(doc.included ? { included: doc.included } : {}) },
+      { decoders: { people: decodePerson } },
+    );
+    expect(fromMany).toHaveLength(1);
+    const directHydrated = doc.data ? hydrateResource(doc.data, doc.included, { decoders: { comments: commentSchema } }) : null;
+    expect(getRelatedMany(directHydrated, "comments")).toHaveLength(2);
+  });
+
+  it("supports getRelatedOne and getRelatedMany with null guards, decoders, and shape checks", () => {
+    const doc: JsonApiSingleDocument = {
+      data: {
+        type: "articles",
+        id: "1",
+        relationships: {
+          author: { data: { type: "people", id: "9" } },
+          sponsor: { data: null },
+          tags: {
+            data: [
+              { type: "tags", id: "1" },
+              { type: "tags", id: "2" },
+            ],
+          },
+        },
+      },
+      included: [
+        { type: "people", id: "9", attributes: { name: "Grace" } },
+        { type: "tags", id: "1", attributes: { label: "crystal" } },
+      ],
+    };
+
+    const tagSchema: StandardSchemaV1<unknown, { readonly label: string }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate(value) {
+          if (typeof value === "object" && value !== null && "label" in value && typeof value.label === "string") {
+            return { value: { label: value.label.toUpperCase() } };
+          }
+          return { issues: [{ message: "label required" }] };
+        },
+      },
+    };
+
+    const hydrated = hydrateOne(doc);
+    expect(getRelatedOne(null, "author")).toBeNull();
+    expect(getRelatedOne(undefined, "author")).toBeNull();
+    expect(getRelatedOne(hydrated, "sponsor")).toBeNull();
+    expect(getRelatedOne(hydrated, "nonexistent")).toBeNull();
+    expect(getRelatedMany(null, "tags")).toEqual([]);
+    expect(getRelatedMany(hydrated, "sponsor")).toEqual([]);
+
+    const author = getRelatedOne(hydrated, "author", (attrs) => ({
+      displayName: typeof attrs.name === "string" ? attrs.name : "",
+    }));
+    expect(author?.attributes?.displayName).toBe("Grace");
+
+    const tags = getRelatedMany(hydrated, "tags", tagSchema);
+    expect(tags[0]?.attributes?.label).toBe("CRYSTAL");
+    expect(tags[1]?.attributes).toBeUndefined();
+
+    expect(() => getRelatedOne(hydrated, "tags")).toThrow(JsonApiProtocolError);
+    expect(() => getRelatedMany(hydrated, "author")).toThrow(JsonApiProtocolError);
   });
 });

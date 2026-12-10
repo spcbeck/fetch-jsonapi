@@ -1,4 +1,5 @@
 import { JsonApiProtocolError } from "./errors.js";
+import { runAttributesDecoder } from "./schema.js";
 import type {
   AttributesDecoder,
   JsonApiCollectionDocument,
@@ -282,14 +283,17 @@ function parseRelationships(value: unknown): JsonApiRelationships | undefined {
 function parseResource(
   value: unknown,
   decode?: undefined,
+  status?: number,
 ): JsonApiResource<JsonObject> | undefined;
 function parseResource<TAttrs>(
   value: unknown,
   decode: AttributesDecoder<TAttrs>,
+  status?: number,
 ): JsonApiResource<TAttrs> | undefined;
 function parseResource<TAttrs>(
   value: unknown,
   decode?: AttributesDecoder<TAttrs>,
+  status?: number,
 ): JsonApiResource<TAttrs> | JsonApiResource<JsonObject> | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -345,7 +349,11 @@ function parseResource<TAttrs>(
   if (decode !== undefined) {
     return {
       ...base,
-      attributes: decode(rawAttrs ?? {}),
+      attributes: runAttributesDecoder(decode, rawAttrs ?? {}, {
+        type: value.type,
+        id: value.id,
+        ...(status !== undefined ? { status } : {}),
+      }),
     };
   }
 
@@ -628,7 +636,7 @@ export function parseSingleDocument<TAttrs>(
     };
   }
   if (decode !== undefined) {
-    const parsed = parseResource(record.data, decode);
+    const parsed = parseResource(record.data, decode, status);
     if (parsed === undefined) {
       throw new JsonApiProtocolError("Invalid resource object in JSON:API 'data' member", {
         ...(status !== undefined ? { status } : {}),
@@ -683,7 +691,7 @@ export function parseCollectionDocument<TAttrs>(
   if (decode !== undefined) {
     const items: JsonApiResource<TAttrs>[] = [];
     for (const item of record.data) {
-      const parsed = parseResource(item, decode);
+      const parsed = parseResource(item, decode, status);
       if (parsed === undefined) {
         throw new JsonApiProtocolError("Invalid resource object in JSON:API 'data' array", {
           ...(status !== undefined ? { status } : {}),

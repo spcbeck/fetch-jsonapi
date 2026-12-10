@@ -46,6 +46,14 @@ export interface JsonApiDecodeOptions<TAttrs> extends JsonApiRequestOptions {
   readonly decode: AttributesDecoder<TAttrs>;
 }
 
+export interface JsonApiPaginateOptions extends JsonApiRequestOptions {
+  readonly maxPages?: number;
+}
+
+export interface JsonApiPaginateDecodeOptions<TAttrs> extends JsonApiPaginateOptions {
+  readonly decode: AttributesDecoder<TAttrs>;
+}
+
 export interface JsonApiResponse<T> {
   readonly status: number;
   readonly headers: Headers;
@@ -62,45 +70,45 @@ export interface JsonApiClient {
 
   get(path: string, options?: JsonApiRequestOptions): Promise<JsonApiDocument>;
 
-  getOne(
-    path: string,
-    options?: JsonApiRequestOptions,
-  ): Promise<JsonApiSingleDocument<JsonObject>>;
   getOne<TAttrs>(
     path: string,
     options: JsonApiDecodeOptions<TAttrs>,
   ): Promise<JsonApiSingleDocument<TAttrs>>;
-
-  getMany(
+  getOne(
     path: string,
     options?: JsonApiRequestOptions,
-  ): Promise<JsonApiCollectionDocument<JsonObject>>;
+  ): Promise<JsonApiSingleDocument<JsonObject>>;
+
   getMany<TAttrs>(
     path: string,
     options: JsonApiDecodeOptions<TAttrs>,
   ): Promise<JsonApiCollectionDocument<TAttrs>>;
-
-  post(
+  getMany(
     path: string,
-    body: unknown,
     options?: JsonApiRequestOptions,
-  ): Promise<JsonApiSingleDocument<JsonObject> | null>;
+  ): Promise<JsonApiCollectionDocument<JsonObject>>;
+
   post<TAttrs>(
     path: string,
     body: unknown,
     options: JsonApiDecodeOptions<TAttrs>,
   ): Promise<JsonApiSingleDocument<TAttrs> | null>;
-
-  patch(
+  post(
     path: string,
     body: unknown,
     options?: JsonApiRequestOptions,
   ): Promise<JsonApiSingleDocument<JsonObject> | null>;
+
   patch<TAttrs>(
     path: string,
     body: unknown,
     options: JsonApiDecodeOptions<TAttrs>,
   ): Promise<JsonApiSingleDocument<TAttrs> | null>;
+  patch(
+    path: string,
+    body: unknown,
+    options?: JsonApiRequestOptions,
+  ): Promise<JsonApiSingleDocument<JsonObject> | null>;
 
   delete(path: string, options?: JsonApiRequestOptions): Promise<JsonApiDocument | null>;
 
@@ -108,6 +116,15 @@ export interface JsonApiClient {
     link: JsonApiLink | undefined,
     options?: JsonApiRequestOptions,
   ): Promise<JsonApiDocument | null>;
+
+  paginate<TAttrs>(
+    path: string,
+    options: JsonApiPaginateDecodeOptions<TAttrs>,
+  ): AsyncGenerator<JsonApiCollectionDocument<TAttrs>, void, undefined>;
+  paginate(
+    path: string,
+    options?: JsonApiPaginateOptions,
+  ): AsyncGenerator<JsonApiCollectionDocument<JsonObject>, void, undefined>;
 }
 
 function resolveUrl(
@@ -156,6 +173,23 @@ function extractLinkHref(link: JsonApiLink | undefined): string | null {
     return null;
   }
   return typeof link === "string" ? link : link.href;
+}
+
+function takeNextHref(
+  page: JsonApiCollectionDocument<unknown>,
+  visited: Set<string>,
+  baseUrl: string,
+): string | null {
+  const nextHref = extractLinkHref(page.links?.next);
+  if (nextHref === null || nextHref.length === 0) {
+    return null;
+  }
+  const nextUrl = resolveUrl(baseUrl, nextHref);
+  if (visited.has(nextUrl)) {
+    return null;
+  }
+  visited.add(nextUrl);
+  return nextHref;
 }
 
 function tryParseJson(text: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown } {
@@ -328,14 +362,14 @@ export function createJsonApiClient(options: JsonApiClientOptions = {}): JsonApi
     return parseSingleDocument(rawResult.document, undefined, rawResult.status);
   }
 
-  function getMany(
-    path: string,
-    requestOptions?: JsonApiRequestOptions,
-  ): Promise<JsonApiCollectionDocument<JsonObject>>;
   function getMany<TAttrs>(
     path: string,
     requestOptions: JsonApiDecodeOptions<TAttrs>,
   ): Promise<JsonApiCollectionDocument<TAttrs>>;
+  function getMany(
+    path: string,
+    requestOptions?: JsonApiRequestOptions,
+  ): Promise<JsonApiCollectionDocument<JsonObject>>;
   async function getMany<TAttrs>(
     path: string,
     requestOptions?: JsonApiRequestOptions | JsonApiDecodeOptions<TAttrs>,
@@ -427,6 +461,97 @@ export function createJsonApiClient(options: JsonApiClientOptions = {}): JsonApi
     return get(href, requestOptions);
   }
 
+  async function* paginateRaw(
+    path: string,
+    requestOptions?: JsonApiPaginateOptions,
+  ): AsyncGenerator<JsonApiCollectionDocument<JsonObject>, void, undefined> {
+    const maxPages = requestOptions?.maxPages;
+    if (maxPages !== undefined && maxPages <= 0) {
+      return;
+    }
+
+    const visited = new Set<string>();
+    visited.add(resolveUrl(baseUrl, path, requestOptions?.query));
+
+    let page = await getMany(path, requestOptions);
+    let fetched = 1;
+    yield page;
+
+    const nextOptions: JsonApiRequestOptions = {
+      ...(requestOptions?.headers !== undefined ? { headers: requestOptions.headers } : {}),
+      ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}),
+      ...(requestOptions?.credentials !== undefined
+        ? { credentials: requestOptions.credentials }
+        : {}),
+    };
+
+    while (maxPages === undefined || fetched < maxPages) {
+      const nextHref = takeNextHref(page, visited, baseUrl);
+      if (nextHref === null) {
+        break;
+      }
+      page = await getMany(nextHref, nextOptions);
+      fetched += 1;
+      yield page;
+    }
+  }
+
+  async function* paginateDecoded<TAttrs>(
+    path: string,
+    requestOptions: JsonApiPaginateDecodeOptions<TAttrs>,
+  ): AsyncGenerator<JsonApiCollectionDocument<TAttrs>, void, undefined> {
+    const maxPages = requestOptions.maxPages;
+    if (maxPages !== undefined && maxPages <= 0) {
+      return;
+    }
+
+    const visited = new Set<string>();
+    visited.add(resolveUrl(baseUrl, path, requestOptions.query));
+
+    let page = await getMany(path, requestOptions);
+    let fetched = 1;
+    yield page;
+
+    const nextOptions: JsonApiDecodeOptions<TAttrs> = {
+      decode: requestOptions.decode,
+      ...(requestOptions.headers !== undefined ? { headers: requestOptions.headers } : {}),
+      ...(requestOptions.signal !== undefined ? { signal: requestOptions.signal } : {}),
+      ...(requestOptions.credentials !== undefined
+        ? { credentials: requestOptions.credentials }
+        : {}),
+    };
+
+    while (maxPages === undefined || fetched < maxPages) {
+      const nextHref = takeNextHref(page, visited, baseUrl);
+      if (nextHref === null) {
+        break;
+      }
+      page = await getMany(nextHref, nextOptions);
+      fetched += 1;
+      yield page;
+    }
+  }
+
+  function paginate<TAttrs>(
+    path: string,
+    requestOptions: JsonApiPaginateDecodeOptions<TAttrs>,
+  ): AsyncGenerator<JsonApiCollectionDocument<TAttrs>, void, undefined>;
+  function paginate(
+    path: string,
+    requestOptions?: JsonApiPaginateOptions,
+  ): AsyncGenerator<JsonApiCollectionDocument<JsonObject>, void, undefined>;
+  function paginate<TAttrs>(
+    path: string,
+    requestOptions?: JsonApiPaginateOptions | JsonApiPaginateDecodeOptions<TAttrs>,
+  ):
+    | AsyncGenerator<JsonApiCollectionDocument<TAttrs>, void, undefined>
+    | AsyncGenerator<JsonApiCollectionDocument<JsonObject>, void, undefined> {
+    if (requestOptions !== undefined && "decode" in requestOptions) {
+      return paginateDecoded(path, requestOptions);
+    }
+    return paginateRaw(path, requestOptions);
+  }
+
   return {
     request,
     get,
@@ -436,5 +561,6 @@ export function createJsonApiClient(options: JsonApiClientOptions = {}): JsonApi
     patch,
     delete: del,
     follow,
+    paginate,
   };
 }
