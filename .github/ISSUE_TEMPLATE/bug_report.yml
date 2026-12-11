@@ -1,0 +1,26 @@
+name: Bug Report
+description: Report a bug or JSON:API client issue in @spbeck/fetch-jsonapi
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      description: Code snippet plus sample JSON:API response/request payload.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Environment
+      placeholder: e.g. Node 22.x / Chrome, @spbeck/fetch-jsonapi 0.2.0, TypeScript 7.0
+    validations:
+      required: true

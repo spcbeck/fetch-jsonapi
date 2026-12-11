@@ -166,6 +166,19 @@ for await (const page of api.paginate("/articles", {
 | Pagination | `PaginationLinks` (`first`, `prev`, `next`, `last`) | `client.follow(doc.links?.next)` / `client.paginate()` |
 | Errors | `ErrorObject` (`source.pointer` / `source.parameter`) | `JsonApiError#fieldErrors()`, `byPointer()`, `byParameter()` |
 
+## Development & Testing
+
+```sh
+npm ci
+npm run typecheck
+npm run build
+npm test
+```
+
+## Contributing
+
+Contributions and questions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, strict TypeScript conventions, and pull request steps, read our [Code of Conduct](CODE_OF_CONDUCT.md), or join [GitHub Discussions](https://github.com/spcbeck/fetch-jsonapi/discussions).
+
 ## License
 
 MIT © [Sean Beck](LICENSE)
